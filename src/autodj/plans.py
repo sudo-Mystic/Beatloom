@@ -153,11 +153,15 @@ def load_session(path: Path) -> Session:
     return Session(tuple(tracks), tuple(plans))
 
 
+def canonical_frame(source_frame: int, source_rate: int) -> int:
+    return round(Fraction(source_frame * RATE, source_rate))
+
+
 def _cue(plan: dict, deck: str, pcm: PCM) -> tuple[int, float]:
     entry = plan["decks"][deck]
     if entry["source_rate"] != pcm.source_rate:
         raise BeatloomError(f"{plan['plan_id']}: deck {deck} source sample rate does not match file")
-    frame = round(Fraction(entry["source_frame"] * RATE, pcm.source_rate))
+    frame = canonical_frame(entry["source_frame"], pcm.source_rate)
     if not 0 <= frame < pcm.frames:
         raise BeatloomError(f"{plan['plan_id']}: deck {deck} cue is outside the decoded audio")
     return frame, entry["tempo_ratio"]

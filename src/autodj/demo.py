@@ -13,6 +13,7 @@ from autodj.audio import RATE, FFmpeg
 from autodj.library import analyze_track, library
 from autodj.plans import load_session
 from autodj.render import render_session
+from autodj.transitions import transition_plan
 
 MASTER_BPM = 120
 
@@ -35,42 +36,6 @@ def generate_track(
             left = bed + 0.048 * np.cos(2 * np.pi * tone * 1.25 * clock) + kick
             samples = left if channels == 1 else np.stack((left, right), axis=1)
             wav.writeframesraw(np.rint(samples * 32767).astype("<i2").tobytes())
-
-
-def transition_plan(
-    name: str, technique: str, outgoing: dict, incoming: dict, *,
-    bars: int = 2, master_bpm: float = MASTER_BPM,
-) -> dict:
-    duration = bars * 4
-
-    def lane(deck: str, parameter: str, curve: str, points: list[tuple]) -> dict:
-        return {"deck": deck, "parameter": parameter, "interpolation": curve,
-                "points": [{"beat": beat, "value": value} for beat, value in points]}
-
-    if technique == "phrase_cut":
-        half_width = 0.004 * master_bpm / 60
-        begin, end = duration / 2 - half_width, duration / 2 + half_width
-        automation = [
-            lane("A", "gain_linear", "linear", [(0, 1), (begin, 1), (end, 0), (duration, 0)]),
-            lane("B", "gain_linear", "linear", [(0, 0), (begin, 0), (end, 1), (duration, 1)]),
-        ]
-    else:
-        automation = [
-            lane("A", "gain_linear", "equal_power_out", [(0, 1), (duration, 0)]),
-            lane("B", "gain_linear", "equal_power_in", [(0, 0), (duration, 1)]),
-        ]
-    if technique == "bass_swap":
-        automation += [
-            lane("A", "low_eq_db", "linear",
-                 [(0, 0), (duration / 2, -24), (duration * 0.95, -24), (duration, 0)]),
-            lane("B", "low_eq_db", "linear",
-                 [(0, 0), (duration * 0.05, -24), (duration / 2, 0), (duration, 0)]),
-        ]
-    return {
-        "version": 0, "plan_id": name, "technique": technique, "master_bpm": master_bpm,
-        "duration_beats": duration, "decks": {"A": outgoing, "B": incoming},
-        "automation": automation,
-    }
 
 
 def _manifest(minutes: int, specs: tuple[tuple[str, float, int, float], ...]) -> dict:

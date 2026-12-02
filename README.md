@@ -2,11 +2,12 @@
 
 A local-first research and engineering project for an autonomous DJ that selects tracks, plans musical phrases, composes transitions and performs continuous sets using real audio controls. Working title; not a released application.
 
-**Status:** an offline reference CLI can analyze local tracks and render an explicitly ordered two-deck set. Real-music validation, automatic selection, and live playback are still pending.
+**Status:** the offline CLI can analyze local tracks, plan a deterministic two-deck set, and preview or render it. Real-music validation and live playback are still pending.
 
 ## Start here
 
 - [Offline CLI setup, demo, and verification](docs/OFFLINE_BASELINE.md)
+- [Automatic offline planning and transition previews](docs/OFFLINE_PLANNER.md)
 - [Implementation plan](docs/IMPLEMENTATION.md) — architecture, interfaces, sequencing and delivery gates.
 - [AI and training](docs/AI_AND_TRAINING.md) — model design, datasets, supervision, experiments, costs and evaluation.
 - [Research and feasibility](docs/RESEARCH.md) — primary sources, dependency decisions, limitations and licensing.

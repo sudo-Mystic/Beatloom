@@ -9,9 +9,9 @@ from scipy.io import wavfile
 from autodj import BeatloomError
 from autodj.audio import RATE, PCM
 from autodj.cli import main
-from autodj.demo import transition_plan
 from autodj.plans import compile_session, load_session, validator
 from autodj.render import render_session
+from autodj.transitions import transition_plan
 
 
 def _deck(asset, source_frame, ratio=1):

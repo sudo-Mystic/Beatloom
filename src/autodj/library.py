@@ -24,8 +24,10 @@ def default_database() -> Path:
 
 
 @contextmanager
-def library(path: Path) -> Iterator[sqlite3.Connection]:
+def library(path: Path, *, sources: tuple[Path, ...] = ()) -> Iterator[sqlite3.Connection]:
     path = path.resolve()
+    if path.exists() and any(path.samefile(source) for source in sources):
+        raise BeatloomError("The analysis database cannot be a source audio file")
     if path.suffix.lower() not in {".sqlite", ".sqlite3", ".db"}:
         raise BeatloomError("Library database must use a .sqlite, .sqlite3 or .db extension")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -118,3 +120,16 @@ def analyze_track(db: sqlite3.Connection, path: Path, ffmpeg: FFmpeg, adapter: s
             )
     return {"path": str(path), "sha256": digest, "extractor": EXTRACTOR,
             "adapter": adapter, "cache_hit": cached is not None, **report}
+
+
+def analyze_sources(sources: list[Path], database: Path) -> tuple[list[dict], list[dict]]:
+    ffmpeg = FFmpeg()
+    adapter = ffmpeg.version()
+    reports, errors = [], []
+    with library(database, sources=tuple(sources)) as db:
+        for path in sources:
+            try:
+                reports.append(analyze_track(db, path, ffmpeg, adapter))
+            except (BeatloomError, OSError) as exc:
+                errors.append({"path": str(path), "error": str(exc)})
+    return reports, errors

@@ -10,7 +10,7 @@ from scipy import fft, signal
 
 from autodj.audio import RATE, PCM, read_frames
 
-EXTRACTOR = "steady-4-4@1"
+EXTRACTOR = "steady-4-4@2"
 HOP = 480
 WINDOW = 2_048
 TICK_RATE = RATE / HOP
@@ -143,6 +143,8 @@ def _beat_grid(bands: np.ndarray) -> tuple[Grid | None, str | None]:
 def analyze_pcm(pcm: PCM, source: Path) -> dict:
     bands, chroma, peak, rms = _features(pcm)
     grid, reason = _beat_grid(bands)
+    band_power = np.mean(np.square(bands, dtype=np.float64), axis=0)
+    total_band_power = float(band_power.sum())
     report = {
         "format": source.suffix.lower().lstrip("."),
         "source_rate": pcm.source_rate,
@@ -152,6 +154,8 @@ def analyze_pcm(pcm: PCM, source: Path) -> dict:
         "duration_seconds": pcm.frames / RATE,
         "peak_dbfs": dbfs(peak),
         "rms_dbfs": dbfs(rms),
+        "low_band_share": round(float(band_power[0]) / total_band_power, 4)
+        if total_band_power else 0.0,
         "key_candidate": _key(chroma),
         "bpm": None,
         "beat_confidence": 0.0,
@@ -166,7 +170,7 @@ def analyze_pcm(pcm: PCM, source: Path) -> dict:
     beats = np.rint(grid.ticks * pcm.source_rate / TICK_RATE).astype(int).tolist()
     downbeats = beats[grid.downbeat_offset::4] if grid.downbeat_offset is not None else []
     report.update(
-        bpm=round(grid.bpm, 3),
+        bpm=round(float(grid.bpm), 3),
         beat_confidence=round(grid.confidence, 3),
         downbeat_confidence=round(grid.downbeat_confidence, 3),
         beat_source_frames=beats,

@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -59,7 +60,9 @@ class FFmpeg:
         except OSError as exc:
             raise BeatloomError(f"{label}: {exc}") from exc
         if result.returncode:
-            detail = result.stderr.strip()[-1800:] or f"exit code {result.returncode}"
+            # FFmpeg's diagnostic prefixes can include a process-local address.
+            diagnostic = re.sub(r" @ (?:0x)?[0-9a-fA-F]+(?=\])", "", result.stderr)
+            detail = diagnostic.strip()[-1800:] or f"exit code {result.returncode}"
             raise BeatloomError(f"{label}: {detail}")
         return result
 

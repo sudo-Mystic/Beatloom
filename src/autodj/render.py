@@ -5,7 +5,7 @@ import json
 import math
 import wave
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import BinaryIO, Iterator
@@ -77,8 +77,10 @@ def _prepare(
         if key not in cache:
             dest = work / f"stretched-{i}.raw"
             if clip.source_exit is None:
+                source_frames = min(clip.pcm.frames - clip.source_start,
+                                    math.ceil(clip.frames * clip.tempo_ratio))
                 fill = _stretch_span(adapter, clip, clip.source_start,
-                                     clip.pcm.frames - clip.source_start, clip.frames, dest)
+                                     source_frames, clip.frames, dest)
             else:
                 overlap = schedule.transitions[i].frames
                 before = clip.frames - overlap
@@ -229,8 +231,26 @@ def _write_json(path: Path, value: dict) -> None:
     path.write_text(json.dumps(value, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
 
-def render_session(session: Session, output: Path | None) -> dict:
+def _overlap_only(schedule: Schedule, plan: dict) -> Schedule:
+    outgoing, incoming = schedule.clips
+    transition = schedule.transitions[0]
+    assert outgoing.source_exit is not None
+    deck_a = replace(outgoing, source_start=outgoing.source_exit,
+                     original_start=plan["decks"]["A"]["source_frame"], frames=transition.frames)
+    deck_b = replace(incoming, start=0, frames=transition.frames)
+    return Schedule((deck_a, deck_b), (replace(transition, start=0),), transition.frames)
+
+
+def render_session(session: Session, output: Path | None, *, preview: int | None = None) -> dict:
     """Validate and optionally render. A completed bundle is published in one rename."""
+    if preview is not None:
+        transitions = len(session.transitions)
+        if transitions == 0:
+            raise BeatloomError("This session has no transition to preview")
+        if not 1 <= preview <= transitions:
+            raise BeatloomError(f"Transition number must be between 1 and {transitions}")
+        index = preview - 1
+        session = Session(session.tracks[index:index + 2], (session.transitions[index],))
     if output is not None:
         output = output.absolute()
         if output.exists() or output.is_symlink():
@@ -244,7 +264,11 @@ def render_session(session: Session, output: Path | None) -> dict:
             if track.path not in decoded:
                 decoded[track.path] = adapter.decode(track.path, work / f"decoded-{i}.raw")
         schedule = compile_session(session, decoded)
+        if preview is not None:
+            schedule = _overlap_only(schedule, session.transitions[0])
         cues = schedule.cue_sheet()
+        if preview is not None:
+            cues["preview_of_transition"] = preview
         if output is None:
             return cues
         prepared, correction = _prepare(schedule, adapter, work)

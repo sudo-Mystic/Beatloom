@@ -1,6 +1,6 @@
 # Ordered engineering backlog
 
-Status: the runnable M0–M2 baseline and its remaining validation are tracked in [Offline baseline](OFFLINE_BASELINE.md). Estimates are rough focused engineering effort and exclude external data/rights procurement. Progression is gated, not calendar-driven; research may take much longer.
+Status: see [Offline baseline](OFFLINE_BASELINE.md) for M0–M2 and [Offline planner](OFFLINE_PLANNER.md) for the implemented M3 planner and outstanding listening evaluation. Estimates are rough focused engineering effort and exclude external data/rights procurement. Progression is gated, not calendar-driven; research may take much longer.
 
 | Milestone | Rough effort | Work and deliverable | Exit condition |
 |---|---|---|---|
