@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Autonomous DJ transition plan v0",
+  "description": "Constant-tempo two-deck offline contract. Additional semantic checks required by compiler.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "plan_id", "technique", "master_bpm", "duration_beats", "decks", "automation"],
+  "properties": {
+    "version": {"const": 0},
+    "plan_id": {"type": "string", "minLength": 1},
+    "technique": {"enum": ["phrase_blend", "bass_swap", "phrase_cut"]},
+    "master_bpm": {"type": "number", "minimum": 40, "maximum": 240},
+    "duration_beats": {"type": "integer", "minimum": 1, "maximum": 128},
+    "decks": {
+      "type": "object", "additionalProperties": false, "required": ["A", "B"],
+      "properties": {"A": {"$ref": "#/$defs/deck"}, "B": {"$ref": "#/$defs/deck"}}
+    },
+    "automation": {"type": "array", "minItems": 2, "maxItems": 8, "items": {"$ref": "#/$defs/lane"}}
+  },
+  "$defs": {
+    "deck": {"type": "object", "additionalProperties": false, "required": ["asset_id", "source_frame", "source_rate", "tempo_ratio"], "properties": {
+      "asset_id": {"type": "string", "minLength": 1}, "source_frame": {"type": "integer", "minimum": 0}, "source_rate": {"type": "integer", "minimum": 8000, "maximum": 192000}, "tempo_ratio": {"type": "number", "minimum": 0.8, "maximum": 1.25}
+    }},
+    "lane": {"type": "object", "additionalProperties": false, "required": ["deck", "parameter", "interpolation", "points"], "properties": {
+      "deck": {"enum": ["A", "B"]}, "parameter": {"enum": ["gain_linear", "low_eq_db", "mid_eq_db", "high_eq_db"]}, "interpolation": {"enum": ["linear", "equal_power_in", "equal_power_out"]}, "points": {"type": "array", "minItems": 2, "maxItems": 32, "items": {"type": "object", "additionalProperties": false, "required": ["beat", "value"], "properties": {"beat": {"type": "number", "minimum": 0, "maximum": 128}, "value": {"type": "number", "minimum": -60, "maximum": 6}}}}
+    }}
+  }
+}

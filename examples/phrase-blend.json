@@ -1,0 +1,15 @@
+{
+  "version": 0,
+  "plan_id": "synthetic-example-001",
+  "technique": "phrase_blend",
+  "master_bpm": 120,
+  "duration_beats": 64,
+  "decks": {
+    "A": {"asset_id": "fixture-a", "source_frame": 2880000, "source_rate": 48000, "tempo_ratio": 1.0},
+    "B": {"asset_id": "fixture-b", "source_frame": 0, "source_rate": 48000, "tempo_ratio": 1.0}
+  },
+  "automation": [
+    {"deck": "A", "parameter": "gain_linear", "interpolation": "equal_power_out", "points": [{"beat": 0, "value": 1}, {"beat": 64, "value": 0}]},
+    {"deck": "B", "parameter": "gain_linear", "interpolation": "equal_power_in", "points": [{"beat": 0, "value": 0}, {"beat": 64, "value": 1}]}
+  ]
+}
