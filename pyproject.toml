@@ -1,0 +1,41 @@
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "beatloom"
+version = "0.1.0"
+description = "Native Windows-first offline DJ reference mixer"
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "jsonschema==4.25.1",
+    "numpy==2.2.6",
+    "scipy==1.15.3",
+]
+
+[project.scripts]
+autodj = "autodj.cli:main"
+
+[dependency-groups]
+dev = [
+    "hatchling==1.27.0",
+    "pytest==8.4.2",
+    "ruff==0.13.3",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/autodj"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"schemas/transition-plan.schema.json" = "autodj/transition-plan.schema.json"
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/schemas", "/README.md", "/pyproject.toml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers"]
+
+[tool.ruff]
+line-length = 100

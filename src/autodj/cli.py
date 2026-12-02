@@ -1,0 +1,80 @@
+"""CLI for the local, offline reference workflow."""
+
+import argparse
+import json
+import sqlite3
+import sys
+from pathlib import Path
+
+from autodj import BeatloomError
+
+
+def _library(args: argparse.Namespace) -> tuple[dict, int]:
+    from autodj.audio import FFmpeg
+    from autodj.library import analyze_track, default_database, discover, library, scan_track
+
+    sources = discover(args.paths)
+    database = (args.db or default_database()).resolve()
+    if database.exists() and any(database.samefile(source) for source in sources):
+        raise BeatloomError("The analysis database cannot be a source audio file")
+    adapter = FFmpeg() if args.command == "analyze" else None
+    version = adapter.version() if adapter else ""
+    reports, errors = [], []
+    with library(database) as db:
+        for path in sources:
+            try:
+                if adapter:
+                    reports.append(analyze_track(db, path, adapter, version))
+                else:
+                    reports.append(scan_track(db, path))
+            except (BeatloomError, OSError) as exc:
+                errors.append({"path": str(path), "error": str(exc)})
+    return {"database": str(database), "tracks": reports, "errors": errors}, int(bool(errors))
+
+
+def _render(args: argparse.Namespace) -> tuple[dict, int]:
+    from autodj.plans import load_session
+    from autodj.render import render_session
+
+    return render_session(load_session(args.plan), args.output_dir), 0
+
+
+def _demo(args: argparse.Namespace) -> tuple[dict, int]:
+    from autodj.demo import demo
+
+    return demo(args.output_dir, args.minutes), 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="autodj", description="Beatloom offline reference mixer")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, description in (("scan", "Inventory local audio"), ("analyze", "Analyze local audio")):
+        command = commands.add_parser(name, help=description)
+        command.add_argument("paths", nargs="+", type=Path, help="Audio files or library directories")
+        command.add_argument("--db", type=Path, help="Override the per-user SQLite database")
+        command.set_defaults(handler=_library)
+    render = commands.add_parser("render", help="Render a session of explicitly ordered tracks")
+    render.add_argument("--plan", required=True, type=Path, help="Ordered session manifest JSON")
+    mode = render.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--output-dir", type=Path, help="New directory for WAV, cues and metrics")
+    mode.add_argument("--dry-run", action="store_true", help="Validate and print the frame schedule")
+    render.set_defaults(handler=_render)
+    demo = commands.add_parser("demo", help="Generate, analyze and render a synthetic reference set")
+    demo.add_argument("--minutes", type=int, default=30, help="Reference duration (2–60, default 30)")
+    demo.add_argument("--output-dir", required=True, type=Path, help="New directory for the demo")
+    demo.set_defaults(handler=_demo)
+    args = parser.parse_args(argv)
+    try:
+        result, status = args.handler(args)
+        print(json.dumps(result, indent=2, allow_nan=False))
+        return status
+    except (BeatloomError, OSError, sqlite3.Error) as exc:
+        print(f"autodj: {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("autodj: canceled", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())

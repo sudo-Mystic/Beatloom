@@ -2,16 +2,17 @@
 
 A local-first research and engineering project for an autonomous DJ that selects tracks, plans musical phrases, composes transitions and performs continuous sets using real audio controls. Working title; not a released application.
 
-**Status:** research and implementation specification only. No playback engine, trained model, benchmark results or application has been implemented yet.
+**Status:** an offline reference CLI can analyze local tracks and render an explicitly ordered two-deck set. Real-music validation, automatic selection, and live playback are still pending.
 
 ## Start here
 
+- [Offline CLI setup, demo, and verification](docs/OFFLINE_BASELINE.md)
 - [Implementation plan](docs/IMPLEMENTATION.md) — architecture, interfaces, sequencing and delivery gates.
 - [AI and training](docs/AI_AND_TRAINING.md) — model design, datasets, supervision, experiments, costs and evaluation.
 - [Research and feasibility](docs/RESEARCH.md) — primary sources, dependency decisions, limitations and licensing.
 - [Windows platform plan](docs/WINDOWS.md) — native audio, CUDA, development setup, CI and installer gates.
 - [Engineering backlog](docs/BACKLOG.md) — ordered implementation tasks and acceptance tests.
-- [Transition plan contract](schemas/transition-plan.schema.json) and [example](examples/phrase-blend.json) — proposed v0 interface, not an engine implementation.
+- [Transition plan contract](schemas/transition-plan.schema.json) and [example](examples/phrase-blend.json) — the v0 transition format used by the offline renderer.
 
 ## Product direction
 
