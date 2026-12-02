@@ -94,16 +94,25 @@ files together in a new directory only after validation and rendering succeed.
 
 ## Verification report
 
-The 30-minute native Windows 11 x64 generated reference rendered 31 transitions
+On native Windows 11 Pro x64 (build 26300), a clean source snapshot passed
+`uv sync --locked`, Ruff, all 15 tests, and the sdist/wheel build. A separate
+environment installed that wheel and ran `autodj --help` and `autodj demo` from
+outside the source tree. The two 30-minute runs produced identical WAV and cue-sheet hashes.
+
+The 30-minute generated reference rendered 31 transitions
 (11 phrase blends, 10 bass exchanges, 10 phrase cuts) in exactly **86,400,000 frames**.
 It measured **−4.5 dBTP** and **−21.0 LUFS**, with no non-finite samples, no hard clipping,
 and a longest near-silence run of one frame at −100 dBFS. WAV SHA-256:
 `ed02f72953e4729e820066200e02c8aad4616a7b41bd2e965f1713eb89781e2b`.
 The analyzer reported 120.001, 135.001 and 112.500 BPM and accepted phrase cues for all
-three generated sources. The 15 tests check event-frame placement, ≤10 ms phase error in the
-stretched overlap, 440 Hz pitch retention, invalid plans, corrupt audio, and safe
-abstention. The hosted PR workflow repeats the install/build, fixture tests, and a short
-installed-wheel demo on a Windows Server x64 runner; the native Windows 11 run is separate.
+three generated sources. The rendered synthetic overlap measured **6.479 ms** maximum
+phase error against a 10 ms limit. Tests also check event-frame placement, 440 Hz pitch
+retention, invalid plans, corrupt audio, and safe abstention.
+
+The [hosted Windows x64 CPU check](https://github.com/sudo-Mystic/Beatloom/actions/runs/46897981811/job/143519464367)
+passed the install/build, fixture tests, and installed-wheel demo. GitHub requires this
+check for `main`. The hosted runner is Windows Server x64; the Windows 11 evidence is
+from the separate native run above.
 
 The 100-track analysis evaluation and 20-pair listening checks are **pending**.
 No approved real-music corpus was supplied. The generated result does not sign off M1 or M2
