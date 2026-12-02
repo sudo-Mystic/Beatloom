@@ -8,7 +8,7 @@ sessions. On Windows, use the [offline setup](OFFLINE_BASELINE.md) first.
 
 ```powershell
 uv run --locked autodj demo --minutes 2 --output-dir outputs\planner-source
-uv run --locked autodj plan outputs\planner-source\generated --duration 165s --seed 42 --db outputs\planner.sqlite3 --output-dir outputs\planner-plan
+uv run --locked autodj plan outputs\planner-source\generated --duration 165s --min-tracks 3 --seed 42 --db outputs\planner.sqlite3 --output-dir outputs\planner-plan
 uv run --locked autodj preview --plan outputs\planner-plan\session.json --transition 1 --output-dir outputs\planner-preview
 uv run --locked autodj render --plan outputs\planner-plan\session.json --output-dir outputs\planner-render
 ```
@@ -30,15 +30,17 @@ paths; the commands do not transfer paths or media over the network.
   Use `--master-bpm` to set it explicitly. The planner compares tempo stretch, rough
   harmonic compatibility, relative RMS against an evolving energy target, cue
   positions, bass overlap, and repeated techniques. These are engineering heuristics.
-- A bounded beam compares feasible downbeat cue pairs, phrase blends, bass exchanges
-  and cuts. An uncertain grid, unsupported tempo ratio, or lack of room for a phrase
-  overlap prevents a long synchronized blend. If possible, the planner uses a one-beat
-  fallback with an 8 ms cut ramp and records why. Tracks with unqualified grids or
-  ratios are not tempo-stretched.
+- A bounded beam chooses phrase blends and bass exchanges only where both tracks
+  have usable source audio. Reliable downbeats permit phrase overlaps; a corroborated
+  pulse without a known downbeat permits only a short sync in the supported section.
+  Otherwise the planner considers unsynced overlaps of roughly 2–6 seconds. It skips
+  pairings that lack room or activity, rather than generating an abrupt cut. Manual
+  v0 cut plans remain valid. Unqualified tempo estimates do not drive stretching.
 - The target duration is approximate: the last track plays to its decoded end and
   fades within the scheduled interval. The report records the compiled frame count
   and duration delta. When the library cannot safely extend the set, the planner never
-  invents or repeats a track to fill the target. For the same inputs, analysis and seed,
+  invents or repeats a track to fill the target. Use `--min-tracks` to require multiple
+  handovers; the CLI reports a failure if it cannot make that many safely. For the same inputs, analysis and seed,
   the selected plan and decisions are reproducible.
 - `preview` decodes the selected pair and renders just the scheduled overlap with
   the normal automation and independent edge fades and headroom. It is an audition
@@ -46,7 +48,7 @@ paths; the commands do not transfer paths or media over the network.
 
 ## Verification and limits
 
-A generated three-track library produced a 165.999-second set for a 165-second
+In the earlier M3 synthetic pilot, a generated three-track library produced a 165.999-second set for a 165-second
 target. The native Windows run rendered both transitions and exported a separate
 8-second audition of the first one. The mix measured −5.0 dBTP and had no
 near-silence run longer than one frame at −100 dBFS. Tests verify reproducible
@@ -59,7 +61,7 @@ using seven tracks and six transitions. On the same Windows machine, planning to
 plans and decisions. Rendering took 8.25 seconds and peaked at −4.9 dBTP. Those are
 single-machine fixture measurements, not real-library performance targets.
 
-The techniques and confidence thresholds have not been tuned or validated on
-real music. The blind A/B comparison against the phrase-aware reference and full
-M3 preference sign-off remain open. The planner does not handle variable-tempo
-beat grids, live playback, or train any models.
+The [offline MVP report](OFFLINE_MVP.md) records the subsequent real-music pilot,
+its measured overlaps and cue review. The blind preference comparison and full M3
+sign-off remain open. Variable-tempo mapping, live playback and model training are
+outside this planner.

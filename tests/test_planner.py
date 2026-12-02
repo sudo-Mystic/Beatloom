@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from autodj import BeatloomError
 from autodj.audio import RATE
 from autodj.cli import main
 from autodj.demo import generate_track
@@ -67,6 +68,8 @@ def test_plan_preview_render_and_exclusions(tmp_path, capsys):
         assert output_wav.getnframes() == metrics["duration_frames"] == report["duration_frames"]
     assert metrics["true_peak_dbtp"] < 0
     assert metrics["max_near_silent_frames"] < RATE // 100
+    assert all(overlap["longest_both_active_frames"] >= RATE
+               for overlap in metrics["deck_overlap"])
 
     bad_preview = tmp_path / "not-created"
     assert main(["preview", "--plan", str(plan), "--transition", "3",
@@ -76,7 +79,7 @@ def test_plan_preview_render_and_exclusions(tmp_path, capsys):
 
 
 @pytest.mark.parametrize("weak_grid", [True, False])
-def test_unsafe_sync_only_offers_a_one_beat_cut(tmp_path, weak_grid):
+def test_unsafe_sync_only_offers_an_unsynced_overlap(tmp_path, weak_grid):
     left, right = tmp_path / "left.wav", tmp_path / "right.wav"
     generate_track(left, 120, 40, accented=not weak_grid)
     generate_track(right, 120, 40, accented=not weak_grid, tone=300)
@@ -85,9 +88,11 @@ def test_unsafe_sync_only_offers_a_one_beat_cut(tmp_path, weak_grid):
                                    master_bpm=master_bpm)
     assert len(manifest["transitions"]) == 1
     move, = manifest["transitions"]
-    assert (move["technique"], move["duration_beats"]) == ("phrase_cut", 1)
+    assert move["technique"] in {"phrase_blend", "bass_swap"}
+    assert move["duration_beats"] * 60 / master_bpm == 4
     assert [deck["tempo_ratio"] for deck in move["decks"].values()] == [1, 1]
     assert report["transitions"][0]["fallback"] == "unqualified_grid_or_tempo"
+    assert report["transitions"][0]["alignment"] == "unsynced"
     assert report["duration_seconds"] == pytest.approx(35, abs=1 / RATE)
 
 
@@ -99,6 +104,8 @@ def test_single_usable_track_finishes_without_inventing_a_successor(tmp_path):
     assert manifest["transitions"] == []
     assert report["duration_delta_seconds"] == -40
     assert report["last_track_behavior"] == "play_to_end_with_fade"
+    with pytest.raises(BeatloomError, match="Need 2 distinct tracks"):
+        create_plan([asset], tmp_path / "cache.db", 60, min_tracks=2)
 
 
 def test_median_master_bpm_matches_before_and_after_cache_serialization(tmp_path):

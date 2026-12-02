@@ -17,6 +17,8 @@ DB_VERSION = 1
 
 
 def default_database() -> Path:
+    if home := os.environ.get("BEATLOOM_HOME"):
+        return Path(home) / "library.sqlite3"
     root = Path(os.environ["LOCALAPPDATA"]) if "LOCALAPPDATA" in os.environ else (
         Path.home() / ".local" / "share"
     )

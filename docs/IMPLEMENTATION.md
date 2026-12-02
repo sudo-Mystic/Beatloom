@@ -1,6 +1,6 @@
 # Implementation specification
 
-Version 0.2 | 2026-12-02 | Proposed, not implemented
+Version 0.3 | 2026-12-02 | Offline MVP and future roadmap
 
 ## 1. Goal and scope
 
@@ -69,7 +69,7 @@ Set state includes time remaining, active deck and cue, master beat clock, recen
 
 Retrieval: filter playable/local/rights-appropriate tracks, duplicate/recent exclusions, available cue data; retrieve 30–100 candidates by tempo hypothesis, harmonic/chroma, mood and embeddings. Use simple weighted scores and an exact/vector index only when library scale warrants it. The ranker learns preference, not eligibility. Weights configurable per genre; tempo/key compatibility soft when a deliberate cut is used. Candidate score combines beat confidence, cue/phrase compatibility, vocal collision, predicted energy change, tempo cost, harmonic friction, recent repetition and novelty. Never silently infer genre or audience mood from insufficient metadata.
 
-Transition search: for top 5–10 tracks, enumerate feasible in/out cue pairs, duration 4/8/16/32 bars, technique and stretch hypotheses. Cheap score prunes candidates; render top 3–5 in background. Initial techniques: equal-power phrase blend, EQ bass exchange, clean phrase cut, short echo tail (after FX tested); later loop bridge, percussion handover, stem vocal bridge, drop swap, tempo pivot. Do not use fixed 32-bar blends on every song; allow low-confidence short cut and no-beat fades where appropriate. All transitions must fit available source frames and active-deck transport, no conflicting commands and no unknown asset.
+Transition search: for top 5–10 tracks, enumerate feasible in/out cue pairs, duration 4/8/16/32 bars, technique and stretch hypotheses. The offline MVP uses short 4/8-beat sync only inside corroborated pulse windows when the downbeat is unknown. It otherwise requires a usable unsynced overlap or skips the pairing. A manual clean cut remains part of v0. Cheap score prunes candidates; rendering and rescoring the top 3–5 is future work. Supported automation includes equal-power blends and EQ bass exchanges; later techniques include echo tails, loop bridges, stem bridges and tempo pivots. All transitions must fit available source frames and active-deck transport, with no conflicting commands or unknown assets.
 
 Candidate scoring has hard constraints (valid source frames, finite values, no underrun risk, timing/confidence threshold for technique, available assets, gain limits), soft musical scores and optionally learned critic. Rank based on loudness-matched preview, not raw loudness. Measure beat phase, vocal activity overlap, low-band spectral overlap, chroma dissonance, spectral/loudness discontinuity, stretch cost, structure alignment and technique variety. These are proxies, not definitions of quality; do not punish intentional silence/drop uniformly. Search may stop early at deadline; always retain safe fallback. For multi-deck stem mixing use discrete stem gains/masks and bounded ramps; verify masks do not introduce simultaneous low-band overload. MixWeaver [research R6] is a useful design comparison.
 
@@ -85,7 +85,7 @@ Decode/preload incoming track before scheduling; deadline budget set by remainin
 
 ## 8. CLI and desktop
 
-Proposed CLI (commands not implemented): `autodj scan`, `analyze`, `plan --duration 60m --style house`, `render --plan`, `inspect --track`, `compare --manifest`, `play --engine mixxx`, `benchmark`, `train ranker`. Offline `plan` creates a JSON session manifest and explains choices; `render` writes lossless WAV/FLAC, cue sheet and metrics. Always offer dry-run and deterministic seed. Desktop later: aligned waveforms, editable beat grid, library search, next tracks/why chosen, queued transition preview, deck controls, auto/manual toggle, safe stop, export, privacy and resource settings. No need to design custom skins before audio quality validation.
+The [offline CLI](OFFLINE_MVP.md) implements `scan`, `analyze`, deterministic `plan`, `preview`, and `render`. `plan` writes a v0 session manifest and its decisions; `render` writes lossless WAV, a cue sheet and metrics. `plan` and `render` both support dry-run. Track inspection, a blind comparison workflow, live control, and training are future work. Desktop later: aligned waveforms, editable beat grid, library search, next tracks/why chosen, queued transition preview, deck controls, auto/manual toggle, safe stop, export, privacy and resource settings. No need to design custom skins before audio quality validation.
 
 ## 9. Testing and acceptance targets
 

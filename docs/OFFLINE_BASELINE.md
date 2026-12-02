@@ -9,10 +9,17 @@ listed in the Windows workflow. Beatloom does not install or bundle it. To use e
 paths, set `BEATLOOM_FFMPEG` and `BEATLOOM_FFPROBE`.
 
 ```powershell
+# Run from the repository root to keep the private workspace on this drive.
+$env:BEATLOOM_HOME = Join-Path $PWD 'data\beatloom'
+$env:UV_CACHE_DIR = Join-Path $PWD 'data\uv-cache'
+$env:UV_PYTHON_INSTALL_DIR = Join-Path $PWD 'data\python'
+$env:TEMP = Join-Path $PWD 'outputs\work'
+$env:TMP = $env:TEMP
+New-Item -ItemType Directory -Force $env:TEMP | Out-Null
 uv python install 3.11.9
 uv sync --locked --python 3.11.9
 uv run --locked autodj --help
-uv run --locked pytest -q
+uv run --locked pytest -q --basetemp outputs\work\pytest
 uv build --no-build-isolation
 uv run --locked autodj demo --minutes 30 --output-dir outputs/reference-30
 ```
@@ -39,8 +46,9 @@ uv run --locked autodj render --plan .\session.json --dry-run
 uv run --locked autodj render --plan .\session.json --output-dir outputs\my-set
 ```
 
-`scan` and `analyze` accept local files and directories. `--db` overrides the per-user
-SQLite database (`%LOCALAPPDATA%\Beatloom\library.sqlite3`). Cache identity is content SHA-256,
+`scan` and `analyze` accept local files and directories. `--db` overrides the SQLite
+database. If set, `BEATLOOM_HOME` determines its directory; otherwise the installed
+CLI uses `%LOCALAPPDATA%\Beatloom\library.sqlite3`. Cache identity is content SHA-256,
 extractor version, FFmpeg version, and input format. Changing the source bytes selects a
 new result; identical files reuse an analysis. Corrupt files are reported individually and
 return a nonzero exit code. Analysis is read-only on the source and reports estimated BPM,
@@ -115,5 +123,5 @@ check for `main`. The hosted runner is Windows Server x64; the Windows 11 eviden
 from the separate native run above.
 
 The 100-track analysis evaluation and 20-pair listening checks are **pending**.
-No approved real-music corpus was supplied. The generated result does not sign off M1 or M2
-for real music, other genres, or variable tempo.
+The separate [private MVP pilot](OFFLINE_MVP.md) supplies limited real-music evidence
+without covering all of M1 or M2, other genres, or variable tempo.

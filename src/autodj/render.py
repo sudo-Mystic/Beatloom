@@ -24,6 +24,8 @@ SILENCE_THRESHOLD = 1e-5  # -100 dBFS per sample, for observation only.
 EQ_LOOKAHEAD = 512
 LOW_KERNEL = signal.firwin(2 * EQ_LOOKAHEAD + 1, 200, fs=RATE)[:, None]
 HIGH_KERNEL = signal.firwin(2 * EQ_LOOKAHEAD + 1, 2_000, fs=RATE, pass_zero=False)[:, None]
+OVERLAP_WINDOW = RATE // 50
+OVERLAP_FLOOR_DBFS = -45
 
 
 @dataclass(frozen=True)
@@ -159,13 +161,46 @@ class _Deck:
         return base * _curve(self.gain, position)
 
 
+class _OverlapMeter:
+    """Measure the actual post-envelope deck signals, before they are summed."""
+
+    def __init__(self, transition: Transition) -> None:
+        self.transition = transition
+        self.edges = np.append(np.arange(0, transition.frames, OVERLAP_WINDOW), transition.frames)
+        self.power = np.zeros((2, len(self.edges) - 1))
+
+    def observe(self, position: np.ndarray, left: np.ndarray, right: np.ndarray) -> None:
+        bins = position // OVERLAP_WINDOW
+        start, end = bins[0], bins[-1] + 1
+        for deck, samples in enumerate((left, right)):
+            energy = np.einsum("ij,ij->i", samples, samples, dtype=np.float64) / CHANNELS
+            self.power[deck, start:end] += np.bincount(bins - start, weights=energy)
+
+    def report(self, master_scale: float) -> dict:
+        frames = np.diff(self.edges)
+        floor = 10 ** (OVERLAP_FLOOR_DBFS / 10)
+        audible = self.power * master_scale**2 / frames >= floor
+        both = audible.all(axis=0)
+        changes = np.flatnonzero(np.diff(both.astype(np.int8), prepend=0, append=0))
+        starts, stops = changes[::2], changes[1::2]
+        longest = int((self.edges[stops] - self.edges[starts]).max(initial=0))
+        return {
+            "plan_id": self.transition.plan_id,
+            "scheduled_frames": self.transition.frames,
+            "both_active_frames": int(frames[both].sum()),
+            "longest_both_active_frames": longest,
+        }
+
+
 def _solo(prepared: Prepared, start: int, count: int) -> Iterator[np.ndarray]:
     with prepared.open_at(start) as source:
         for offset in range(0, count, BLOCK):
             yield read_frames(source, min(BLOCK, count - offset))
 
 
-def _mix(schedule: Schedule, prepared: list[Prepared]) -> Iterator[np.ndarray]:
+def _mix(
+    schedule: Schedule, prepared: list[Prepared], meters: list[_OverlapMeter]
+) -> Iterator[np.ndarray]:
     cursor = 0
     for i, transition in enumerate(schedule.transitions):
         left_clip = schedule.clips[i]
@@ -176,16 +211,21 @@ def _mix(schedule: Schedule, prepared: list[Prepared]) -> Iterator[np.ndarray]:
             for offset in range(0, transition.frames, BLOCK):
                 count = min(BLOCK, transition.frames - offset)
                 position = np.arange(offset, offset + count)
-                yield left_deck.mix_block(position) + right_deck.mix_block(position)
+                outgoing = left_deck.mix_block(position)
+                incoming = right_deck.mix_block(position)
+                meters[i].observe(position, outgoing, incoming)
+                yield outgoing + incoming
         cursor = transition.start + transition.frames
     yield from _solo(prepared[-1], cursor - schedule.clips[-1].start, schedule.frames - cursor)
 
 
-def _measure_mix(schedule: Schedule, prepared: list[Prepared], raw: Path) -> float:
+def _measure_mix(
+    schedule: Schedule, prepared: list[Prepared], meters: list[_OverlapMeter], raw: Path
+) -> float:
     peak, cursor = 0.0, 0
     fade = min(FADE, schedule.frames // 2)
     with raw.open("wb") as output:
-        for block in _mix(schedule, prepared):
+        for block in _mix(schedule, prepared, meters):
             samples = block.astype("<f4", copy=True)
             if fade:
                 # Most blocks are interior and do not need an envelope.
@@ -273,7 +313,8 @@ def render_session(session: Session, output: Path | None, *, preview: int | None
             return cues
         prepared, correction = _prepare(schedule, adapter, work)
         mix = work / "mix.raw"
-        peak = _measure_mix(schedule, prepared, mix)
+        meters = [_OverlapMeter(transition) for transition in schedule.transitions]
+        peak = _measure_mix(schedule, prepared, meters, mix)
         scale = min(1.0, SAMPLE_CEILING / peak) if peak else 1.0
         bundle = work / "bundle"
         bundle.mkdir()
@@ -297,6 +338,9 @@ def render_session(session: Session, output: Path | None, *, preview: int | None
             "applied_gain_db": dbfs(scale),
             "max_near_silent_frames": quiet,
             "near_silence_threshold_dbfs": dbfs(SILENCE_THRESHOLD),
+            "deck_activity_window_frames": OVERLAP_WINDOW,
+            "deck_activity_floor_dbfs": OVERLAP_FLOOR_DBFS,
+            "deck_overlap": [meter.report(scale) for meter in meters],
             "tempo_shortfall_reflection_frames": correction,
             "wav_sha256": digest,
             "adapter": adapter.version(),

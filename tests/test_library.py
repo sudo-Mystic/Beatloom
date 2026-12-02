@@ -5,11 +5,31 @@ import wave
 from pathlib import Path
 
 import pytest
+import numpy as np
 
+from autodj.analysis import _periodic_grid
 from autodj.audio import RATE, FFmpeg
 from autodj.cli import main
 from autodj.demo import generate_track
 from autodj.library import analyze_track, library
+
+
+def test_periodic_kicks_keep_beat_support_without_inventing_downbeats():
+    flux = np.zeros((4_800, 4))
+    flux[12::50, :] = [1.0, .3, .1, .1]
+    flux[37::50, 2:] = .8  # Loud subdivisions do not move the low-band clock.
+    grid = _periodic_grid(flux)
+    assert grid is not None
+    assert grid.bpm == pytest.approx(120, abs=.1)
+    assert grid.supported_spans
+    assert grid.downbeat_offset is None
+
+    # Change both tempo and phase at every window. One steady grid cannot
+    # explain enough of this file even though each section is periodic.
+    irregular = np.zeros_like(flux)
+    for offset, period in zip(range(0, 4_800, 1_200), (41, 47, 53, 61)):
+        irregular[offset + 7:offset + 1_200:period, :] = 1
+    assert _periodic_grid(irregular) is None
 
 
 @pytest.fixture

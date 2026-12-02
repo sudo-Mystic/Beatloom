@@ -51,7 +51,7 @@ def _plan(args: argparse.Namespace) -> tuple[dict, int]:
         raise BeatloomError(f"Output directory already exists: {args.output_dir}")
     manifest, decision = create_plan(
         args.paths, args.db or default_database(), args.duration, seed=args.seed,
-        master_bpm=args.master_bpm, excludes=args.exclude,
+        master_bpm=args.master_bpm, excludes=args.exclude, min_tracks=args.min_tracks,
     )
     if args.dry_run:
         return {"session": manifest, "decisions": decision}, 0
@@ -78,6 +78,7 @@ def main(argv: list[str] | None = None) -> int:
     plan.add_argument("--db", type=Path, help="Override the per-user SQLite database")
     plan.add_argument("--seed", type=int, default=0, help="Deterministic tie-breaking seed")
     plan.add_argument("--master-bpm", type=float, help="Override the automatically chosen master BPM")
+    plan.add_argument("--min-tracks", type=int, default=1, help="Minimum number of distinct tracks")
     plan.add_argument("--exclude", type=Path, action="append",
                       help="Exclude a local file or directory and byte-identical copies (repeatable)")
     plan_mode = plan.add_mutually_exclusive_group(required=True)

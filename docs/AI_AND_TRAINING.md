@@ -4,6 +4,34 @@
 
 The initial DJ is a deterministic planner operating a real audio renderer. Add ML only where supervised or preference data exists and where it improves a reproducible baseline. An LLM may translate instructions into a validated session intent, but neither the live controller nor the audio renderer depends on an LLM. No audio generation model is required. No expectation that pretrained encoders know how to DJ.
 
+### Offline MVP engine and decision path
+
+1. **Analysis** decodes the selected local assets and stores versioned source-frame
+   cue estimates plus canonical activity ranges. It distinguishes a full 4/4 grid
+   from a short, corroborated pulse with no inferred downbeat. Silence and uncertain
+   timing are explicit evidence the planner must handle, not missing values to guess.
+2. **Set selection and transition scoring** use bounded deterministic search over
+   eligible tracks and cues. Estimated energy, stretch cost, key and bass collision
+   are scoring proxies. Audible source ranges and timing support are hard constraints.
+   The fallback is an unsynced overlap where feasible or a safe end; it does not turn
+   uncertain timing into apparent beatmatching. `decisions.json` explains each choice.
+3. **Compilation, preview and rendering** use the same v0 transition contract. The
+   compiler rejects invalid source coordinates and overlapping handovers. The renderer
+   applies approved automation, measures post-envelope deck activity and true peak,
+   and exposes cues and local WAVs for review. Neither a ranking score nor a future
+   model overrides the compiler or renderer.
+
+The MVP needs better **evidence** before more intelligence: broaden the authorized,
+annotated test corpus; distinguish beat errors from downbeat/phrase errors; and add
+repeatable blinded listening against the deterministic reference. Test any alternative
+beat detector on identical held-out excerpts and report errors, coverage, CPU cost
+and false confidence. Source excerpts or ratings used for tuning stay separate from
+held-out evidence. Only consider a learned ranker or critic if the remaining problem
+is ranking already valid transitions and a held-out, level-matched comparison shows
+better listener preference at comparable cost. Private test recordings are not
+training data by default. See the [MVP verification](OFFLINE_MVP.md) for the evidence
+actually collected in this iteration.
+
 | Component | Initial implementation | Learned successor | Adoption requirement |
 |---|---|---|---|
 | Perception | Beat This!, chroma, onset, loudness, cues | Frozen MERT features, optional structure model | Better retrieval/quality on held-out genres |

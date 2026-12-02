@@ -117,7 +117,10 @@ def test_bass_exchange_and_cut_take_effect_at_scheduled_frames(tmp_path):
     ]
     session = load_session(_plan(tmp_path, plans, ("a", "b", "c")))
     output = tmp_path / "render"
-    render_session(session, output)
+    result = render_session(session, output)
+    exchange, cut = result["deck_overlap"]
+    assert exchange["longest_both_active_frames"] > 2 * RATE
+    assert cut["both_active_frames"] <= RATE // 25
     cues = json.loads((output / "cues.json").read_text(encoding="utf-8"))
     _, samples = wavfile.read(output / "mix.wav")
     at_exchange = samples[3 * RATE:3 * RATE + RATE // 4, 0].astype(np.float64)

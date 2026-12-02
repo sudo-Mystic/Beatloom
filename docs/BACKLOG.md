@@ -1,6 +1,6 @@
 # Ordered engineering backlog
 
-Status: see [Offline baseline](OFFLINE_BASELINE.md) for M0–M2 and [Offline planner](OFFLINE_PLANNER.md) for the implemented M3 planner and outstanding listening evaluation. Estimates are rough focused engineering effort and exclude external data/rights procurement. Progression is gated, not calendar-driven; research may take much longer.
+Status: see the [offline MVP report](OFFLINE_MVP.md) for real two-deck overlaps and private commercial-recording checks. The broader M1–M3 corpus and listening gates below remain open. Estimates exclude data/rights procurement; progression is gated, not calendar-driven.
 
 | Milestone | Rough effort | Work and deliverable | Exit condition |
 |---|---|---|---|
@@ -23,7 +23,7 @@ Status: see [Offline baseline](OFFLINE_BASELINE.md) for M0–M2 and [Offline pla
 - **P0-05** Cache and DB: track content hashing, analysis version keys, atomic publish, stale invalidation and size quota. Acceptance: repeated scan reuses results; changed file invalidates analysis.
 - **P0-06** Plan compiler: validate JSON schema plus cross-field timing, sorted knots, parameter ranges and source duration. Acceptance: reject invalid/overlapping plans; sample mapping within one output frame.
 - **P0-07** Offline renderer: reference gain curves, pitch-preserving stretch adapter, equal-power blend and EQ, limiter and measurement. Acceptance: exact synthetic tests and clean reference render.
-- **P0-08** Candidate generator: cue pairs and technique eligibility with confidence thresholds; deterministic selection and fallback. Acceptance: no invalid plan for missing cues or unstable tempo.
+- **P0-08** Candidate generator: deterministic cue pairs, phrase/beat eligibility, and energy-supported unsynced overlaps. Invalid pairings are skipped; see the [planner](OFFLINE_PLANNER.md) for current verification.
 - **P0-09** Evaluation harness: render blinded matched A/B, track ratings and export split-safe manifest. Acceptance: repeatable randomized ordering, no filenames exposing treatment.
 - **P0-10** Engine integration spike: measure virtual MIDI/controller control and readback against pinned Windows Mixxx with WASAPI; document unsupported capabilities and latency. Acceptance: explicit go/no-go ADR with measured timing, not assumed headless compatibility.
 
