@@ -6,6 +6,8 @@ A local-first research and engineering project for an autonomous DJ that selects
 
 ## Start here
 
+- [AI Lab](ai-lab/README.md) — separate local preview, blind labeling, and experimental critic workbench.
+
 - [Implementation plan](docs/IMPLEMENTATION.md) — architecture, interfaces, sequencing and delivery gates.
 - [AI and training](docs/AI_AND_TRAINING.md) — model design, datasets, supervision, experiments, costs and evaluation.
 - [Research and feasibility](docs/RESEARCH.md) — primary sources, dependency decisions, limitations and licensing.

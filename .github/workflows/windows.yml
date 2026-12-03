@@ -1,0 +1,52 @@
+name: Windows AI Lab
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-cpu:
+    name: Windows x64 (CPU)
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
+        with:
+          version: "0.12.5"
+      - name: Install Python and CPU test dependencies
+        run: |
+          uv python install 3.11.9
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv venv --python 3.11.9 .venv-ai
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv pip install --python .venv-ai/Scripts/python.exe numpy==2.2.6 scipy==1.15.3 soundfile==0.13.1
+      - name: Exercise the Windows launcher
+        run: |
+          $script = [scriptblock]::Create((Get-Content ai-lab/Start-Lab.ps1 -Raw))
+          if (-not $script.Ast.ParamBlock) { throw 'Launcher must declare its parameters' }
+          $workspace = Join-Path $env:RUNNER_TEMP 'Beatloom Lab CI'
+          $p = Start-Process pwsh -ArgumentList "-NoProfile -File ai-lab/Start-Lab.ps1 -LabRoot . -Workspace `"$workspace`" -Port 0 -NoBrowser" -PassThru -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'beatloom-launch.txt')
+          try {
+            $url = $null
+            for ($i = 0; $i -lt 60; $i++) {
+              $line = Get-Content (Join-Path $env:RUNNER_TEMP 'beatloom-launch.txt') | Select-Object -First 1
+              if ($line -match '(http://127\.0\.0\.1:\d+)') { $url = $Matches[1]; break }
+              if ($p.HasExited) { throw 'Windows launcher exited early' }
+              Start-Sleep -Milliseconds 250
+            }
+            if (-not $url) { throw 'Windows launcher did not start' }
+            $status = Invoke-RestMethod "$url/api/status"
+            if ($status.workspace -ne $workspace) { throw 'Windows launcher did not use the requested workspace' }
+          } finally {
+            if (-not $p.HasExited) { taskkill /PID $p.Id /T /F | Out-Null }
+          }
+      - name: Run Lab integration tests
+        run: .venv-ai/Scripts/python.exe ai-lab/test_lab.py

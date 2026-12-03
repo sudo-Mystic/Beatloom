@@ -22,3 +22,9 @@ __pycache__/
 /models/
 /runs/
 /outputs/
+
+# Local AI Lab music, manifests, labels, and experiment outputs
+/ai-lab/workspace/
+.venv-ai/
+venv-ai/
+*.aif
