@@ -82,6 +82,9 @@ class Handler(BaseHTTPRequestHandler):
                 tracks=core.load_tracks(ROOT)
                 splits=core.assign_splits(tracks)
                 return self.reply({'tracks':len(tracks),'artists':len({t['artist'] for t in tracks}),'splits':{k:len(v) for k,v in splits.items()},'beat_annotated':sum(t['bpm'] is not None for t in tracks)})
+            if path=='/api/check-sync':
+                launch('Check beat coverage',lambda log:core.inspect_sync(ROOT,log=log))
+                return self.reply({'started':True})
             if path=='/api/generate':
                 n=int(data['pairs']);
                 if not 3<=n<=1000: raise ValueError('Choose 3–1000 pairs')

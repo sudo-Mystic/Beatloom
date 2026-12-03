@@ -26,6 +26,10 @@ Run `python ai-lab/test_lab.py`. It uses generated signals and temporary local f
 ## Beat-synced previews (pilot)
 
 In a **fresh** workspace, choose **Require beat sync (pilot)** before generating.
+Click **Check beat coverage** first to see manual grids, estimates and an
+example usable pair for each split. This dry run checks actual excerpt decoding
+and writes neither clips nor dataset metadata. A clean synced run now checks
+for a usable pair in every split before locking the manifest.
 For each track the Lab uses your verified BPM and beat anchor first, or estimates
 a fixed kick grid near the excerpt. In **Edit metadata**, uncheck **Only incomplete
 tracks** to enter verified beat values for existing tracks. An anchor is the

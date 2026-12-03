@@ -95,6 +95,38 @@ class LabHTTPTest(unittest.TestCase):
             self.api("save-metadata", {**req, "revision": updated["revision"]})
         self.assertEqual(frozen.exception.code, 409)
 
+    def test_sync_check_reports_coverage_and_does_not_freeze(self):
+        self.write_fixture()
+        self.api("check-sync", {})
+        report=self.wait_for_job()["job"]["result"]
+        self.assertFalse(report["ready"])
+        self.assertTrue(all(d["needs_grid"]==2 for d in report["splits"].values()))
+        self.assertFalse((self.root/"dataset.json").exists())
+        self.assertFalse((self.root/"clips").exists())
+        page=self.api("manifest-page", {})
+        edits=[{**{k:v for k,v in row.items() if k!="file"},"bpm":"120","anchor_seconds":"1.0"}
+               for row in page["rows"]]
+        self.api("save-metadata", {"revision":page["revision"],"edits":edits})
+        self.api("check-sync", {})
+        ready=self.wait_for_job()["job"]["result"]
+        self.assertTrue(ready["ready"])
+        self.assertTrue(all(d["manual"]==2 and len(d["example_pair"])==2 for d in ready["splits"].values()))
+        self.assertFalse((self.root/"dataset.json").exists())
+        self.assertFalse((self.root/"clips").exists())
+
+    def test_silent_manual_grid_does_not_freeze_dataset(self):
+        self.write_fixture()
+        page=self.api("manifest-page", {})
+        edits=[{**{k:v for k,v in row.items() if k!="file"},"bpm":"120","anchor_seconds":"1.0"}
+               for row in page["rows"]]
+        self.api("save-metadata", {"revision":page["revision"],"edits":edits})
+        sf.write(self.root/"tone 0.wav",np.zeros(core.RATE*22),core.RATE)
+        self.api("generate", {"pairs":3,"sync":True})
+        state=self.wait_for_job()
+        self.assertIn("No usable pair",state["job"]["error"])
+        self.assertFalse((self.root/"dataset.json").exists())
+        self.assertFalse((self.root/"clips").exists())
+
     def test_sync_locks_mode_and_uses_manual_grids(self):
         self.write_fixture()
         rejected=self.api("generate", {"pairs": 3, "sync": True})

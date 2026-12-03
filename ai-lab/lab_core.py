@@ -135,56 +135,112 @@ def variants(a,b,bpm):
     peak=max(float(np.max(np.abs(x))) for x in result.values()); factor=min(1.,.95/max(peak,1e-8))
     return {k:x*factor for k,x in result.items()}
 
+def collect_sync_grids(split, log):
+    from beat_grid import estimate
+    candidates={}
+    rejected={}
+    for name, items in split.items():
+        candidates[name]=ready=[]
+        rejected[name]=missing=[]
+        for track in items:
+            if track['bpm'] is not None:
+                ready.append({**track,'grid_source':'manual'})
+                continue
+            try:
+                grid=estimate(track['path'])
+                ready.append({**track,'bpm':grid.bpm,'anchor':grid.anchor,'grid_source':'estimated'})
+                log(f"{track['path'].name}: estimated {grid.bpm:.2f} BPM")
+            except (ValueError,RuntimeError,OSError) as exc:
+                missing.append((track['path'].name,str(exc)))
+                log(f"Skip {track['path'].name}: {exc}")
+    return candidates,rejected
+
+
+def find_sync_pair(items, has_ffmpeg, log, *, max_decode=24):
+    """Find one audible, usable pair without writing any dataset files."""
+    ordered=sorted(items,key=lambda track:track['bpm'])
+    tried=0
+    stretch_needed=False
+    for i,a in enumerate(ordered):
+        for j in range(i+1,len(ordered)):
+            b=ordered[j]
+            if (a['bpm']+b['bpm'])/(2*a['bpm'])>1.18:
+                break
+            try:
+                cues,ratios,bpm=pair_cues(a,b)
+            except (ValueError,RuntimeError,OSError):
+                continue
+            if not has_ffmpeg and any(abs(r-1)>1e-5 for r in ratios):
+                stretch_needed=True
+                continue
+            if tried>=max_decode:
+                return None,'Reached the preview check limit without a usable pair. Try a smaller or steadier crate.'
+            tried+=1
+            try:
+                for track,cue,ratio in zip((a,b),cues,ratios):
+                    read_excerpt(track,cue,ratio)
+            except (ValueError,RuntimeError,OSError,subprocess.SubprocessError) as exc:
+                log(f"Preview check skipped {a['path'].name} / {b['path'].name}: {exc}")
+                continue
+            return (a,b),None
+    if stretch_needed:
+        return None,'Install FFmpeg for unequal BPMs, or use tracks at the same tempo.'
+    return None,'No usable pair. Check clip length, steady cues, audio level and similar BPMs.'
+
+
+def sync_plan(split, log):
+    candidates,rejected=collect_sync_grids(split,log)
+    has_ffmpeg=shutil.which(os.environ.get('BEATLOOM_FFMPEG','ffmpeg')) is not None
+    first={}
+    report={}
+    for name,items in candidates.items():
+        grid_count=len(items)
+        if grid_count<2:
+            pair=None
+            note='Not enough reliable beat grids; add music or verify BPM and beat anchors.'
+        else:
+            pair,note=find_sync_pair(items,has_ffmpeg,log)
+        if pair is not None:
+            first[name]=pair
+        report[name]={
+            'tracks':len(split[name]),
+            'manual':sum(t['grid_source']=='manual' for t in items),
+            'estimated':sum(t['grid_source']=='estimated' for t in items),
+            'needs_grid':len(rejected[name]),
+            'ready':pair is not None,
+            'example_pair':[t['path'].name for t in pair] if pair else None,
+            'note':note,
+        }
+        log(f"{name.upper()}: {'ready' if pair else note}")
+    return candidates,first,report
+
+
+def inspect_sync(root, log=print, seed=42):
+    """Dry-run the same readiness test used when a synced dataset is created."""
+    split=assign_splits(load_tracks(root),seed)
+    _,first,report=sync_plan(split,log)
+    return {'ready':len(first)==len(split),'splits':report}
+
+
 def generate(root, max_pairs=30, seed=42, log=print, *, sync=False):
     tracks=load_tracks(root); split=assign_splits(tracks,seed)
+    manifest=root/'dataset.json'
+    fresh=not manifest.exists()
     candidates=split
-    if sync:
-        from beat_grid import estimate
-        candidates={}
-        for name, items in split.items():
-            ready=[]
-            for track in items:
-                if track['bpm'] is not None:
-                    ready.append({**track,'grid_source':'manual'})
-                    continue
-                try:
-                    grid=estimate(track['path'])
-                    ready.append({**track,'bpm':grid.bpm,'anchor':grid.anchor,'grid_source':'estimated'})
-                    log(f"{track['path'].name}: estimated {grid.bpm:.2f} BPM")
-                except (ValueError,RuntimeError,OSError) as exc:
-                    log(f"Skip {track['path'].name}: {exc}")
-            candidates[name]=ready
-        thin=[k for k,v in candidates.items() if len(v)<2]
-        if thin:
-            raise ValueError('Not enough reliable beat grids in '+', '.join(thin)+'. Add music or manually verify BPM and beat anchor. No dataset was created.')
+    first={}
+    if sync and fresh:
+        candidates,first,report=sync_plan(split,log)
+        blocked=[f"{name}: {item['note']}" for name,item in report.items() if not item['ready']]
+        if blocked:
+            raise ValueError(' '.join(blocked)+' No dataset was created.')
+    elif sync:
+        # Preserve the grid and candidate ordering of previously frozen datasets.
+        candidates,_=collect_sync_grids(split,log)
     # Freeze dataset provenance; prevent later split changes or source replacement.
     provenance={'seed':seed,'tracks':{s:[{k:(str(v) if k=='path' else v) for k,v in t.items()} for t in ts] for s,ts in split.items()},'renderer':'standalone-preview-v1','rate':RATE,'seconds':DURATION}
     if sync:
         provenance['renderer']='standalone-preview-sync-v1'
         provenance['grids']={k:[{field:t[field] for field in ('hash','bpm','anchor','grid_source')} for t in ts] for k,ts in candidates.items()}
-        has_ffmpeg=shutil.which(os.environ.get('BEATLOOM_FFMPEG','ffmpeg')) is not None
-        for split_name, items in candidates.items():
-            ordered=sorted(items,key=lambda t:t['bpm'])
-            compatible=False
-            for i,a in enumerate(ordered):
-                for j in range(i+1,len(ordered)):
-                    b=ordered[j]
-                    # Ratios only get farther apart for subsequent (faster) tracks.
-                    if (a['bpm']+b['bpm'])/(2*a['bpm'])>1.18:
-                        break
-                    try:
-                        _,ratios,_=pair_cues(a,b)
-                        if has_ffmpeg or all(abs(r-1)<=1e-5 for r in ratios):
-                            compatible=True
-                            break
-                    except (ValueError,RuntimeError,OSError):
-                        continue
-                if compatible:
-                    break
-            if not compatible:
-                hint=' Install FFmpeg for unequal BPMs.' if not has_ffmpeg else ''
-                raise ValueError(f'No tempo-compatible pairs in {split_name}. Add tracks at similar BPMs or verify cue annotations.{hint}')
-    manifest=root/'dataset.json'
     if manifest.exists() and json.loads(manifest.read_text(encoding='utf-8'))!=provenance: raise ValueError('Dataset changed. Use a new workspace or archive dataset.json, clips and lab.sqlite3 together.')
     if not manifest.exists(): manifest.write_text(json.dumps(provenance,indent=2),encoding='utf-8')
     (root/'clips').mkdir(exist_ok=True)
@@ -193,7 +249,13 @@ def generate(root, max_pairs=30, seed=42, log=print, *, sync=False):
         for s,ts in candidates.items():
             # Avoid materializing quadratic pair lists for large libraries.
             pool=list(itertools.combinations(ts,2)) if len(ts)<=300 else [tuple(rng.sample(ts,2)) for _ in range(max_pairs*10)]
-            rng.shuffle(pool); wanted=max(1,round(max_pairs*({'train':.7,'val':.15,'test':.15}[s])))
+            rng.shuffle(pool)
+            if s in first:
+                a,b=first[s]
+                # Respect the original order for pair IDs and avoid a reverse duplicate.
+                chosen=(a,b) if ts.index(a)<ts.index(b) else (b,a)
+                pool=[chosen,*[p for p in pool if p!=chosen and p!=chosen[::-1]]]
+            wanted=max(1,round(max_pairs*({'train':.7,'val':.15,'test':.15}[s])))
             existing={r[0] for r in c.execute('SELECT DISTINCT pair_id FROM candidates WHERE split=?',(s,))}; done=len(existing)
             for a,b in pool:
                 if done>=wanted: break
