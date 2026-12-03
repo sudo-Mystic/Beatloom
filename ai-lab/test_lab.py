@@ -4,6 +4,7 @@ import io
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,7 @@ import numpy as np
 import soundfile as sf
 
 import lab_core as core
+from beat_grid import estimate
 
 
 class LabHTTPTest(unittest.TestCase):
@@ -93,6 +95,39 @@ class LabHTTPTest(unittest.TestCase):
             self.api("save-metadata", {**req, "revision": updated["revision"]})
         self.assertEqual(frozen.exception.code, 409)
 
+    def test_sync_locks_mode_and_uses_manual_grids(self):
+        self.write_fixture()
+        rejected=self.api("generate", {"pairs": 3, "sync": True})
+        self.assertTrue(rejected["started"])
+        state=self.wait_for_job()
+        self.assertIn("Not enough reliable beat grids",state["job"]["error"])
+        self.assertFalse((self.root/"dataset.json").exists())
+        page=self.api("manifest-page", {})
+        edits=[{**{k:v for k,v in row.items() if k!="file"},"bpm":"120","anchor_seconds":"1.0"}
+               for row in page["rows"]]
+        bad={**edits[0],"anchor_seconds":""}
+        with self.assertRaises(HTTPError) as invalid:
+            self.api("save-metadata", {"revision":page["revision"],"edits":[bad]})
+        self.assertEqual(invalid.exception.code,400)
+        self.api("save-metadata", {"revision":page["revision"],"edits":edits})
+        self.api("generate", {"pairs":3,"sync":True})
+        state=self.wait_for_job()
+        self.assertIsNone(state["job"]["error"])
+        self.assertEqual(state["dataset_mode"],"sync")
+        self.assertEqual(state["job"]["result"],{"train":1,"val":1,"test":1})
+        manifest=json.loads((self.root/"dataset.json").read_text(encoding="utf-8"))
+        self.assertTrue(all(g["grid_source"]=="manual" for rows in manifest["grids"].values() for g in rows))
+        self.api("generate", {"pairs":3,"sync":False})
+        self.assertIn("Dataset changed",self.wait_for_job()["job"]["error"])
+
+    def wait_for_job(self):
+        for _ in range(160):
+            state=self.api("status")
+            if not state["job"]["running"]:
+                return state
+            time.sleep(.1)
+        self.fail("Lab job timed out")
+
     def test_generate_play_and_vote(self):
         with self.assertRaises(HTTPError) as caught:
             self.api("check-manifest", {})
@@ -114,6 +149,49 @@ class LabHTTPTest(unittest.TestCase):
                 self.assertEqual(audio.getnframes(), 480000)
         self.assertTrue(self.api("rate", {"id": item["id"], "first": item["clips"][0], "preference": "a"})["saved"])
         self.assertEqual(sum(s["rated"] for s in self.api("status")["stats"].values()), 1)
+
+
+class BeatGridTest(unittest.TestCase):
+    def write_kicks(self, path, bpm, phase):
+        duration=44
+        x=np.zeros(core.RATE*duration)
+        tt=np.arange(1200)/core.RATE
+        pulse=.65*np.sin(2*np.pi*70*tt)*np.exp(-tt*85)
+        for pos in np.arange(phase,duration-.08,60/bpm):
+            idx=int(pos*core.RATE)
+            x[idx:idx+len(pulse)]+=pulse
+        sf.write(path,x,core.RATE)
+
+    def test_fixed_tempo_and_phase(self):
+        with tempfile.TemporaryDirectory() as d:
+            for n, bpm in enumerate((116,124)):
+                path=Path(d)/f"{n}.wav"
+                phase=.23+n*.04
+                self.write_kicks(path,bpm,phase)
+                g=estimate(path)
+                self.assertAlmostEqual(g.bpm,bpm,delta=.15)
+                period=60/bpm
+                self.assertLess(abs((g.anchor-phase+period/2)%period-period/2),.02)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg is needed for unequal tempos")
+    def test_unequal_tempo_excerpts_align_at_handover(self):
+        with tempfile.TemporaryDirectory() as d:
+            tracks=[]
+            for n,bpm in enumerate((116,124)):
+                path=Path(d)/f"kick-{n}.wav"
+                self.write_kicks(path,bpm,.23+n*.04)
+                grid=estimate(path)
+                tracks.append({"path":path,"bpm":grid.bpm,"anchor":grid.anchor})
+            cues,ratios,target=core.pair_cues(*tracks)
+            self.assertAlmostEqual(target,120,delta=.15)
+            peaks=[]
+            center=core.RATE*core.CENTER
+            span=int(.055*core.RATE)
+            for track,cue,ratio in zip(tracks,cues,ratios):
+                excerpt=core.read_excerpt(track,cue,ratio)
+                self.assertEqual(excerpt.shape,(core.RATE*core.DURATION,2))
+                peaks.append(np.argmax(np.abs(excerpt[center-span:center+span,0]))-span)
+            self.assertLess(abs(peaks[0]-peaks[1])/core.RATE,.025)
 
 
 if __name__ == "__main__":
