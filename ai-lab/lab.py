@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 import lab_core as core
+import manifest_editor
 
 HERE=Path(__file__).resolve().parent
 ROOT=HERE
@@ -62,6 +63,13 @@ class Handler(BaseHTTPRequestHandler):
             if size>65536: raise ValueError('Request too large')
             data=json.loads(self.rfile.read(size) or b'{}');path=urlparse(self.path).path
             if path=='/api/scan': return self.reply({'tracks':core.scan(ROOT,data['folder'])})
+            if path=='/api/manifest-page':
+                return self.reply(manifest_editor.page(ROOT,data.get('page',0),data.get('incomplete_only') is True))
+            if path=='/api/save-metadata':
+                with LOCK:
+                    if JOB['running']: raise manifest_editor.Conflict('Wait for the current job to finish.')
+                    n=manifest_editor.save(ROOT,data.get('revision'),data.get('edits'))
+                return self.reply({'saved':n})
             if path=='/api/check-manifest':
                 if not (ROOT/'music_manifest.csv').is_file():
                     raise ValueError('No music_manifest.csv found in this workspace. Scan music first, or use a prepared workspace.')
@@ -83,6 +91,7 @@ class Handler(BaseHTTPRequestHandler):
                     return train(ROOT,n,bool(data.get('resume')),bool(data.get('cpu')),bool(data.get('final_test')),log)
                 launch('Train critic',run);return self.reply({'started':True})
             return self.reply({'error':'Unknown operation'},404)
+        except manifest_editor.Conflict as e: self.reply({'error':str(e)},409)
         except Exception as e: self.reply({'error':str(e)},400)
 
 def main():

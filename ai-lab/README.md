@@ -14,7 +14,7 @@ The launcher defaults to Python in `D:\Codes\Beatloom-AI\.venv-ai` or `venv-ai`.
 
 ## First run
 
-1. Use a fresh workspace with music you have permission to use. Use a prepared manifest or choose **Scan music** and fill `artist`, `family` and `rights` in the resulting CSV. Artist and remix-family groups never cross splits. Use at least six independent groups. Supply both BPM and a verified beat anchor time in seconds, or leave both blank.
+1. Use a fresh workspace with music you have permission to use. Use a prepared manifest or choose **Scan music** and use **Edit metadata** to fill artist, family and rights in the Lab. Save each page before changing filters or pages. You can still edit the CSV manually while the dataset is unfrozen. Artist and remix-family groups never cross splits. Use at least six independent groups. Supply both BPM and a verified beat anchor time in seconds, or leave both blank.
 2. Click **Check manifest** to verify source paths, duplicates, metadata, and split coverage. Start with six candidate pairs, then **Load / refresh comparison** and vote after listening to both clips.
 3. Training needs usable ratings in every split. That is a plumbing check, not evidence that the critic generalizes. The preview renderer is not the production mixer; unannotated clips are not beat-synced.
 4. Keep each generated dataset together. The Lab freezes input provenance, so use a new workspace if you change your source set. Keep audio, manifests, labels and weights out of Git.
