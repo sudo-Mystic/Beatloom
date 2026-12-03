@@ -1,0 +1,24 @@
+# Beatloom AI Lab
+
+A local research workbench for generating transition previews, collecting blind A/B labels, and training a small pairwise critic. It is separate from the production renderer and needs no account or network access once dependencies are installed. Your music and experiment outputs are not versioned.
+
+**Windows, existing Beatloom AI environment** (from repository root):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\ai-lab\Start-Lab.ps1
+```
+
+The launcher defaults to Python in `D:\Codes\Beatloom-AI\.venv-ai` or `venv-ai`. Pass `-LabRoot` for another existing installation. The default workspace is the ignored `ai-lab\workspace`; pass `-Workspace` to choose an existing starter-crate folder or another local experiment. Do not open the same experiment in two Lab processes. If port 8765 is busy, pass `-Port 8766`.
+
+**Manual start:** Python 3.11+ with NumPy, SciPy and soundfile. Training also needs a CPU or CUDA-compatible PyTorch installation. FFmpeg is only needed for unequal annotated BPMs. Run `python ai-lab/lab.py --workspace ai-lab/workspace` and open the loopback URL.
+
+## First run
+
+1. Use a fresh workspace with music you have permission to use. Use a prepared manifest or choose **Scan music** and fill `artist`, `family` and `rights` in the resulting CSV. Artist and remix-family groups never cross splits. Use at least six independent groups. Supply both BPM and a verified beat anchor time in seconds, or leave both blank.
+2. Click **Check manifest** to verify source paths, duplicates, metadata, and split coverage. Start with six candidate pairs, then **Load / refresh comparison** and vote after listening to both clips.
+3. Training needs usable ratings in every split. That is a plumbing check, not evidence that the critic generalizes. The preview renderer is not the production mixer; unannotated clips are not beat-synced.
+4. Keep each generated dataset together. The Lab freezes input provenance, so use a new workspace if you change your source set. Keep audio, manifests, labels and weights out of Git.
+
+## Smoke test
+
+Run `python ai-lab/test_lab.py`. It uses generated signals and temporary local files, starts the real HTTP server, and checks manifest preflight, generation across all splits, audio decoding and a saved vote. No external music, FFmpeg, or PyTorch is needed for this test.
