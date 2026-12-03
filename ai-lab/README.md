@@ -10,7 +10,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\ai-lab\Start-Lab.ps1
 
 The launcher defaults to Python in `D:\Codes\Beatloom-AI\.venv-ai` or `venv-ai`. Pass `-LabRoot` for another existing installation. The default workspace is the ignored `ai-lab\workspace`; pass `-Workspace` to choose an existing starter-crate folder or another local experiment. Do not open the same experiment in two Lab processes. If port 8765 is busy, pass `-Port 8766`.
 
-**Manual start:** Python 3.11+ with NumPy, SciPy and soundfile. Training also needs a CPU or CUDA-compatible PyTorch installation. FFmpeg is only needed for unequal annotated BPMs. Run `python ai-lab/lab.py --workspace ai-lab/workspace` and open the loopback URL.
+**Manual start:** Python 3.11+ with NumPy, SciPy and soundfile. Training also needs scikit-learn and a CPU or CUDA-compatible PyTorch installation. FFmpeg is only needed for unequal annotated BPMs. Run `python ai-lab/lab.py --workspace ai-lab/workspace` and open the loopback URL.
 
 ## First run
 

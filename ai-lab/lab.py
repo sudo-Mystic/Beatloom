@@ -60,8 +60,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed() or self.headers.get('X-Lab-Token')!=TOKEN: return self.reply({'error':'Forbidden'},403)
         try:
             size=int(self.headers.get('Content-Length','0'))
-            if size>65536: raise ValueError('Request too large')
+            if not 0<=size<=65536: raise ValueError('Invalid request size')
             data=json.loads(self.rfile.read(size) or b'{}');path=urlparse(self.path).path
+            if not isinstance(data,dict): raise ValueError('Expected a JSON object')
             if path=='/api/scan': return self.reply({'tracks':core.scan(ROOT,data['folder'])})
             if path=='/api/manifest-page':
                 return self.reply(manifest_editor.page(ROOT,data.get('page',0),data.get('incomplete_only') is True))
