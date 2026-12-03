@@ -1,6 +1,6 @@
 """Local, experimental data generation and preference collection. No external uploads."""
 from pathlib import Path
-import csv, hashlib, itertools, json, math, random, sqlite3, subprocess, os
+import csv, hashlib, itertools, json, math, random, sqlite3, subprocess, os, shutil
 import numpy as np
 import soundfile as sf
 from scipy import signal
@@ -135,17 +135,62 @@ def variants(a,b,bpm):
     peak=max(float(np.max(np.abs(x))) for x in result.values()); factor=min(1.,.95/max(peak,1e-8))
     return {k:x*factor for k,x in result.items()}
 
-def generate(root, max_pairs=30, seed=42, log=print):
+def generate(root, max_pairs=30, seed=42, log=print, *, sync=False):
     tracks=load_tracks(root); split=assign_splits(tracks,seed)
+    candidates=split
+    if sync:
+        from beat_grid import estimate
+        candidates={}
+        for name, items in split.items():
+            ready=[]
+            for track in items:
+                if track['bpm'] is not None:
+                    ready.append({**track,'grid_source':'manual'})
+                    continue
+                try:
+                    grid=estimate(track['path'])
+                    ready.append({**track,'bpm':grid.bpm,'anchor':grid.anchor,'grid_source':'estimated'})
+                    log(f"{track['path'].name}: estimated {grid.bpm:.2f} BPM")
+                except (ValueError,RuntimeError,OSError) as exc:
+                    log(f"Skip {track['path'].name}: {exc}")
+            candidates[name]=ready
+        thin=[k for k,v in candidates.items() if len(v)<2]
+        if thin:
+            raise ValueError('Not enough reliable beat grids in '+', '.join(thin)+'. Add music or manually verify BPM and beat anchor. No dataset was created.')
     # Freeze dataset provenance; prevent later split changes or source replacement.
     provenance={'seed':seed,'tracks':{s:[{k:(str(v) if k=='path' else v) for k,v in t.items()} for t in ts] for s,ts in split.items()},'renderer':'standalone-preview-v1','rate':RATE,'seconds':DURATION}
+    if sync:
+        provenance['renderer']='standalone-preview-sync-v1'
+        provenance['grids']={k:[{field:t[field] for field in ('hash','bpm','anchor','grid_source')} for t in ts] for k,ts in candidates.items()}
+        has_ffmpeg=shutil.which(os.environ.get('BEATLOOM_FFMPEG','ffmpeg')) is not None
+        for split_name, items in candidates.items():
+            ordered=sorted(items,key=lambda t:t['bpm'])
+            compatible=False
+            for i,a in enumerate(ordered):
+                for j in range(i+1,len(ordered)):
+                    b=ordered[j]
+                    # Ratios only get farther apart for subsequent (faster) tracks.
+                    if (a['bpm']+b['bpm'])/(2*a['bpm'])>1.18:
+                        break
+                    try:
+                        _,ratios,_=pair_cues(a,b)
+                        if has_ffmpeg or all(abs(r-1)<=1e-5 for r in ratios):
+                            compatible=True
+                            break
+                    except (ValueError,RuntimeError,OSError):
+                        continue
+                if compatible:
+                    break
+            if not compatible:
+                hint=' Install FFmpeg for unequal BPMs.' if not has_ffmpeg else ''
+                raise ValueError(f'No tempo-compatible pairs in {split_name}. Add tracks at similar BPMs or verify cue annotations.{hint}')
     manifest=root/'dataset.json'
     if manifest.exists() and json.loads(manifest.read_text(encoding='utf-8'))!=provenance: raise ValueError('Dataset changed. Use a new workspace or archive dataset.json, clips and lab.sqlite3 together.')
     if not manifest.exists(): manifest.write_text(json.dumps(provenance,indent=2),encoding='utf-8')
     (root/'clips').mkdir(exist_ok=True)
     counts={}; rng=random.Random(seed)
     with connect(root) as c:
-        for s,ts in split.items():
+        for s,ts in candidates.items():
             # Avoid materializing quadratic pair lists for large libraries.
             pool=list(itertools.combinations(ts,2)) if len(ts)<=300 else [tuple(rng.sample(ts,2)) for _ in range(max_pairs*10)]
             rng.shuffle(pool); wanted=max(1,round(max_pairs*({'train':.7,'val':.15,'test':.15}[s])))
@@ -160,6 +205,10 @@ def generate(root, max_pairs=30, seed=42, log=print):
                 except (ValueError,RuntimeError,OSError,subprocess.SubprocessError) as e:
                     log(f'Skip {a["path"].name} / {b["path"].name}: {e}'); continue
                 meta=json.dumps(dict(source_hashes=[a['hash'],b['hash']],families=[a['family'],b['family']],artists=[a['artist'],b['artist']],cue_seconds=cues,ratios=ratios,annotated_bpm=bpm))
+                if sync:
+                    details=json.loads(meta)
+                    details['grid_sources']=[a['grid_source'],b['grid_source']]
+                    meta=json.dumps(details)
                 ids=[]
                 for technique,z in mixes.items():
                     cid=hashlib.sha256((pair+'|'+technique).encode()).hexdigest()[:32]; relative=f'clips/{cid}.wav'

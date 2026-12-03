@@ -44,7 +44,12 @@ class Handler(BaseHTTPRequestHandler):
                 hp=ROOT/'outputs'/'critic-v0'/'history.json'
                 try: history=json.loads(hp.read_text()) if hp.exists() else []
                 except (ValueError,OSError): history=[]
-                return self.reply({'stats':core.stats(ROOT),'job':job,'history':history,'manifest':(ROOT/'music_manifest.csv').exists(),'checkpoint':(ROOT/'outputs'/'critic-v0'/'last.pt').exists(),'workspace':str(ROOT)})
+                dataset_mode=None
+                try:
+                    meta=json.loads((ROOT/'dataset.json').read_text(encoding='utf-8'))
+                    dataset_mode='sync' if meta.get('renderer')=='standalone-preview-sync-v1' else 'original'
+                except (ValueError,OSError,AttributeError): pass
+                return self.reply({'dataset_mode':dataset_mode,'stats':core.stats(ROOT),'job':job,'history':history,'manifest':(ROOT/'music_manifest.csv').exists(),'checkpoint':(ROOT/'outputs'/'critic-v0'/'last.pt').exists(),'workspace':str(ROOT)})
             if path=='/api/next': return self.reply(core.next_comparison(ROOT))
             if path.startswith('/audio/'):
                 cid=path.split('/')[-1]
@@ -80,7 +85,9 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/generate':
                 n=int(data['pairs']);
                 if not 3<=n<=1000: raise ValueError('Choose 3–1000 pairs')
-                launch('Generate transitions',lambda log:core.generate(ROOT,n,log=log));return self.reply({'started':True})
+                sync=data.get('sync',False)
+                if type(sync) is not bool: raise ValueError('Sync must be true or false')
+                launch('Generate transitions',lambda log:core.generate(ROOT,n,log=log,sync=sync));return self.reply({'started':True})
             if path=='/api/rate':
                 core.rate(ROOT,data['id'],data['first'],data['preference'],data.get('reasons',''));return self.reply({'saved':True})
             if path=='/api/export': return self.reply({'path':str(core.export_labels(ROOT))})

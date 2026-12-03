@@ -22,3 +22,25 @@ The launcher defaults to Python in `D:\Codes\Beatloom-AI\.venv-ai` or `venv-ai`.
 ## Smoke test
 
 Run `python ai-lab/test_lab.py`. It uses generated signals and temporary local files, starts the real HTTP server, and checks manifest preflight, generation across all splits, audio decoding and a saved vote. No external music, FFmpeg, or PyTorch is needed for this test.
+
+## Beat-synced previews (pilot)
+
+In a **fresh** workspace, choose **Require beat sync (pilot)** before generating.
+For each track the Lab uses your verified BPM and beat anchor first, or estimates
+a fixed kick grid near the excerpt. In **Edit metadata**, uncheck **Only incomplete
+tracks** to enter verified beat values for existing tracks. An anchor is the
+timestamp in seconds of a known beat on the steady grid near the preview, not
+necessarily a bar downbeat.
+
+The automatic estimator targets steady 95–155 BPM electronic material and
+rejects uncertain or drifting grids. A synced run does not silently produce
+unsynced comparisons. Each split needs at least two compatible tracks, so add
+more tracks or verify grids manually if a split comes up short. Put FFmpeg on
+PATH for pitch-preserving stretch between different tempos. This aligns a
+preview beat grid, not song structure or the downbeat, and is not a replacement
+for listening to a real mix. Existing labels and renderer mode are preserved.
+
+Initial starter-crate check: the estimator accepted three of 16 recordings.
+Those estimates are not ground-truth annotations, and the unannotated crate
+cannot supply a synced pair in every split. Use verified annotations or a
+more suitable crate for a full listening run.
