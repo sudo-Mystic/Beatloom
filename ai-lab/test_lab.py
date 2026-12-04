@@ -226,5 +226,25 @@ class BeatGridTest(unittest.TestCase):
             self.assertLess(abs(peaks[0]-peaks[1])/core.RATE,.025)
 
 
+class PairSearchTest(unittest.TestCase):
+    def test_silent_first_track_does_not_exhaust_the_pair_budget(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            t = np.arange(core.RATE * 22) / core.RATE
+            tracks = []
+            for i in range(26):
+                path = root / f'track-{i:02}.wav'
+                samples = np.zeros_like(t) if i == 0 else .1 * np.sin(2 * np.pi * (100 + i) * t)
+                sf.write(path, samples, core.RATE)
+                tracks.append({'path': path, 'bpm': 120., 'anchor': 1.})
+            pair, note = core.find_sync_pair(tracks, False, lambda _: None, max_decode=1)
+            self.assertIsNone(pair)
+            self.assertIn('inconclusive', note)
+            pair, note = core.find_sync_pair(tracks, False, lambda _: None)
+            self.assertIsNone(note)
+            self.assertTrue(pair)
+            self.assertNotIn(tracks[0], pair)
+
+
 if __name__ == "__main__":
     unittest.main()

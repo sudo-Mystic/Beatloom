@@ -161,11 +161,15 @@ def find_sync_pair(items, has_ffmpeg, log, *, max_decode=24):
     ordered=sorted(items,key=lambda track:track['bpm'])
     tried=0
     stretch_needed=False
-    for i,a in enumerate(ordered):
-        for j in range(i+1,len(ordered)):
-            b=ordered[j]
+    # Search adjacent BPM neighbors across the split before widening the gap.
+    # One bad file must not consume every trial by being paired with the whole crate.
+    for gap in range(1,len(ordered)):
+        compatible_tempo=False
+        for i in range(len(ordered)-gap):
+            a,b=ordered[i],ordered[i+gap]
             if (a['bpm']+b['bpm'])/(2*a['bpm'])>1.18:
-                break
+                continue
+            compatible_tempo=True
             try:
                 cues,ratios,bpm=pair_cues(a,b)
             except (ValueError,RuntimeError,OSError):
@@ -174,7 +178,7 @@ def find_sync_pair(items, has_ffmpeg, log, *, max_decode=24):
                 stretch_needed=True
                 continue
             if tried>=max_decode:
-                return None,'Reached the preview check limit without a usable pair. Try a smaller or steadier crate.'
+                return None,'Beat coverage is inconclusive: the preview check reached its decode limit. Try a smaller crate or remove unusable tracks.'
             tried+=1
             try:
                 for track,cue,ratio in zip((a,b),cues,ratios):
@@ -183,6 +187,8 @@ def find_sync_pair(items, has_ffmpeg, log, *, max_decode=24):
                 log(f"Preview check skipped {a['path'].name} / {b['path'].name}: {exc}")
                 continue
             return (a,b),None
+        if not compatible_tempo:
+            break
     if stretch_needed:
         return None,'Install FFmpeg for unequal BPMs, or use tracks at the same tempo.'
     return None,'No usable pair. Check clip length, steady cues, audio level and similar BPMs.'
