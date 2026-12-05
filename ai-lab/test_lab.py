@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -24,7 +25,7 @@ from beat_grid import estimate
 class LabHTTPTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="Beatloom Lab test ")
-        self.addCleanup(self.temp.cleanup)
+        self.addCleanup(self.cleanup_workspace)
         self.root = Path(self.temp.name)
         self.manifest = self.root / "music_manifest.csv"
         source = Path(__file__).with_name("lab.py")
@@ -35,6 +36,18 @@ class LabHTTPTest(unittest.TestCase):
         self.addCleanup(self.stop_server)
         self.url = self.proc.stdout.readline().strip().split()[-1]
         self.token = re.search(r"const token='([^']+)'", self.request("/").decode())[1]
+
+    def cleanup_workspace(self):
+        # A finished Windows subprocess can leave a short-lived sharing lock
+        # during filesystem cleanup. Retry only that error, within one second.
+        for attempt in range(11):
+            try:
+                self.temp.cleanup()
+                return
+            except OSError as exc:
+                if getattr(exc, 'winerror', None) != 32 or attempt == 10:
+                    raise
+                time.sleep(.1)
 
     def stop_server(self):
         self.proc.terminate()
@@ -244,6 +257,26 @@ class PairSearchTest(unittest.TestCase):
             self.assertIsNone(note)
             self.assertTrue(pair)
             self.assertNotIn(tracks[0], pair)
+
+
+class DatabaseLifetimeTest(unittest.TestCase):
+    def test_database_commits_or_rolls_back_and_closes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with core.database(root) as committed:
+                committed.execute("CREATE TABLE test_items(value TEXT)")
+                committed.execute("INSERT INTO test_items VALUES ('kept')")
+            with self.assertRaises(sqlite3.ProgrammingError):
+                committed.execute("SELECT 1")
+
+            with self.assertRaisesRegex(RuntimeError, 'rollback'):
+                with core.database(root) as rolled_back:
+                    rolled_back.execute("INSERT INTO test_items VALUES ('discarded')")
+                    raise RuntimeError('rollback')
+            with self.assertRaises(sqlite3.ProgrammingError):
+                rolled_back.execute("SELECT 1")
+            with core.database(root) as readback:
+                self.assertEqual([r[0] for r in readback.execute("SELECT value FROM test_items")], ['kept'])
 
 
 if __name__ == "__main__":

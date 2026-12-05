@@ -1,5 +1,6 @@
 """Local, experimental data generation and preference collection. No external uploads."""
 from pathlib import Path
+from contextlib import closing, contextmanager
 import csv, hashlib, itertools, json, math, random, sqlite3, subprocess, os, shutil
 import numpy as np
 import soundfile as sf
@@ -22,6 +23,13 @@ def connect(root):
     CREATE TABLE IF NOT EXISTS ratings(id TEXT PRIMARY KEY REFERENCES comparisons(id), preference TEXT NOT NULL, reasons TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
     ''')
     return c
+
+@contextmanager
+def database(root):
+    """Commit or roll back first, then release the SQLite file handle."""
+    with closing(connect(root)) as c, c:
+        yield c
+
 
 def scan(root, folder):
     folder=Path(folder).expanduser().resolve()
@@ -251,7 +259,7 @@ def generate(root, max_pairs=30, seed=42, log=print, *, sync=False):
     if not manifest.exists(): manifest.write_text(json.dumps(provenance,indent=2),encoding='utf-8')
     (root/'clips').mkdir(exist_ok=True)
     counts={}; rng=random.Random(seed)
-    with connect(root) as c:
+    with database(root) as c:
         for s,ts in candidates.items():
             # Avoid materializing quadratic pair lists for large libraries.
             pool=list(itertools.combinations(ts,2)) if len(ts)<=300 else [tuple(rng.sample(ts,2)) for _ in range(max_pairs*10)]
@@ -291,11 +299,11 @@ def generate(root, max_pairs=30, seed=42, log=print, *, sync=False):
     return counts
 
 def stats(root):
-    with connect(root) as c:
+    with database(root) as c:
         return {s:dict(total=c.execute('SELECT count(*) FROM comparisons WHERE split=?',(s,)).fetchone()[0],rated=c.execute('SELECT count(*) FROM comparisons JOIN ratings USING(id) WHERE split=?',(s,)).fetchone()[0],usable=c.execute("SELECT count(*) FROM comparisons JOIN ratings USING(id) WHERE split=? AND preference IN ('a','b','tie')",(s,)).fetchone()[0]) for s in ('train','val','test')}
 
 def next_comparison(root):
-    with connect(root) as c:
+    with database(root) as c:
         r=c.execute('SELECT comparisons.* FROM comparisons LEFT JOIN ratings USING(id) WHERE ratings.id IS NULL ORDER BY RANDOM() LIMIT 1').fetchone()
     if not r: return None
     order=[r['a'],r['b']]; random.SystemRandom().shuffle(order)
@@ -303,7 +311,7 @@ def next_comparison(root):
 
 def rate(root,cid,first,preference,reasons=''):
     if preference not in ('a','b','tie','both_bad','skip'): raise ValueError('Invalid preference')
-    with connect(root) as c:
+    with database(root) as c:
         row=c.execute('SELECT * FROM comparisons WHERE id=?',(cid,)).fetchone()
         if not row or first not in (row['a'],row['b']): raise ValueError('Invalid comparison')
         if first==row['b'] and preference in ('a','b'): preference={'a':'b','b':'a'}[preference]
@@ -311,7 +319,7 @@ def rate(root,cid,first,preference,reasons=''):
 
 def export_labels(root):
     dest=root/'labels.csv'
-    with connect(root) as c, dest.open('w',encoding='utf-8',newline='') as f:
+    with database(root) as c, dest.open('w',encoding='utf-8',newline='') as f:
         w=csv.writer(f);w.writerow(['split','track_a_family','track_b_family','clip_a','clip_b','preference'])
         for r in c.execute('SELECT x.split,x.a,x.b,r.preference,a.metadata,a.path ap,b.path bp FROM comparisons x JOIN ratings r ON x.id=r.id JOIN candidates a ON x.a=a.id JOIN candidates b ON x.b=b.id ORDER BY x.id'):
             m=json.loads(r['metadata']); w.writerow([r['split'],*m['families'],r['ap'],r['bp'],r['preference']])

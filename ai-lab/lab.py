@@ -53,7 +53,7 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/next': return self.reply(core.next_comparison(ROOT))
             if path.startswith('/audio/'):
                 cid=path.split('/')[-1]
-                with core.connect(ROOT) as c: row=c.execute('SELECT path FROM candidates WHERE id=?',(cid,)).fetchone()
+                with core.database(ROOT) as c: row=c.execute('SELECT path FROM candidates WHERE id=?',(cid,)).fetchone()
                 if not row: return self.reply({'error':'Unknown clip'},404)
                 f=(ROOT/row['path']).resolve()
                 if not f.is_relative_to((ROOT/'clips').resolve()): return self.reply({'error':'Invalid path'},403)
