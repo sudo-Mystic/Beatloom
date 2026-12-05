@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -24,7 +25,7 @@ from beat_grid import estimate
 class LabHTTPTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="Beatloom Lab test ")
-        self.addCleanup(self.temp.cleanup)
+        self.addCleanup(self.cleanup_workspace)
         self.root = Path(self.temp.name)
         self.manifest = self.root / "music_manifest.csv"
         source = Path(__file__).with_name("lab.py")
@@ -35,6 +36,18 @@ class LabHTTPTest(unittest.TestCase):
         self.addCleanup(self.stop_server)
         self.url = self.proc.stdout.readline().strip().split()[-1]
         self.token = re.search(r"const token='([^']+)'", self.request("/").decode())[1]
+
+    def cleanup_workspace(self):
+        # A finished Windows subprocess can leave a short-lived sharing lock
+        # during filesystem cleanup. Retry only that error, within one second.
+        for attempt in range(11):
+            try:
+                self.temp.cleanup()
+                return
+            except OSError as exc:
+                if getattr(exc, 'winerror', None) != 32 or attempt == 10:
+                    raise
+                time.sleep(.1)
 
     def stop_server(self):
         self.proc.terminate()
@@ -94,6 +107,38 @@ class LabHTTPTest(unittest.TestCase):
         with self.assertRaises(HTTPError) as frozen:
             self.api("save-metadata", {**req, "revision": updated["revision"]})
         self.assertEqual(frozen.exception.code, 409)
+
+    def test_sync_check_reports_coverage_and_does_not_freeze(self):
+        self.write_fixture()
+        self.api("check-sync", {})
+        report=self.wait_for_job()["job"]["result"]
+        self.assertFalse(report["ready"])
+        self.assertTrue(all(d["needs_grid"]==2 for d in report["splits"].values()))
+        self.assertFalse((self.root/"dataset.json").exists())
+        self.assertFalse((self.root/"clips").exists())
+        page=self.api("manifest-page", {})
+        edits=[{**{k:v for k,v in row.items() if k!="file"},"bpm":"120","anchor_seconds":"1.0"}
+               for row in page["rows"]]
+        self.api("save-metadata", {"revision":page["revision"],"edits":edits})
+        self.api("check-sync", {})
+        ready=self.wait_for_job()["job"]["result"]
+        self.assertTrue(ready["ready"])
+        self.assertTrue(all(d["manual"]==2 and len(d["example_pair"])==2 for d in ready["splits"].values()))
+        self.assertFalse((self.root/"dataset.json").exists())
+        self.assertFalse((self.root/"clips").exists())
+
+    def test_silent_manual_grid_does_not_freeze_dataset(self):
+        self.write_fixture()
+        page=self.api("manifest-page", {})
+        edits=[{**{k:v for k,v in row.items() if k!="file"},"bpm":"120","anchor_seconds":"1.0"}
+               for row in page["rows"]]
+        self.api("save-metadata", {"revision":page["revision"],"edits":edits})
+        sf.write(self.root/"tone 0.wav",np.zeros(core.RATE*22),core.RATE)
+        self.api("generate", {"pairs":3,"sync":True})
+        state=self.wait_for_job()
+        self.assertIn("No usable pair",state["job"]["error"])
+        self.assertFalse((self.root/"dataset.json").exists())
+        self.assertFalse((self.root/"clips").exists())
 
     def test_sync_locks_mode_and_uses_manual_grids(self):
         self.write_fixture()
@@ -192,6 +237,46 @@ class BeatGridTest(unittest.TestCase):
                 self.assertEqual(excerpt.shape,(core.RATE*core.DURATION,2))
                 peaks.append(np.argmax(np.abs(excerpt[center-span:center+span,0]))-span)
             self.assertLess(abs(peaks[0]-peaks[1])/core.RATE,.025)
+
+
+class PairSearchTest(unittest.TestCase):
+    def test_silent_first_track_does_not_exhaust_the_pair_budget(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            t = np.arange(core.RATE * 22) / core.RATE
+            tracks = []
+            for i in range(26):
+                path = root / f'track-{i:02}.wav'
+                samples = np.zeros_like(t) if i == 0 else .1 * np.sin(2 * np.pi * (100 + i) * t)
+                sf.write(path, samples, core.RATE)
+                tracks.append({'path': path, 'bpm': 120., 'anchor': 1.})
+            pair, note = core.find_sync_pair(tracks, False, lambda _: None, max_decode=1)
+            self.assertIsNone(pair)
+            self.assertIn('inconclusive', note)
+            pair, note = core.find_sync_pair(tracks, False, lambda _: None)
+            self.assertIsNone(note)
+            self.assertTrue(pair)
+            self.assertNotIn(tracks[0], pair)
+
+
+class DatabaseLifetimeTest(unittest.TestCase):
+    def test_database_commits_or_rolls_back_and_closes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with core.database(root) as committed:
+                committed.execute("CREATE TABLE test_items(value TEXT)")
+                committed.execute("INSERT INTO test_items VALUES ('kept')")
+            with self.assertRaises(sqlite3.ProgrammingError):
+                committed.execute("SELECT 1")
+
+            with self.assertRaisesRegex(RuntimeError, 'rollback'):
+                with core.database(root) as rolled_back:
+                    rolled_back.execute("INSERT INTO test_items VALUES ('discarded')")
+                    raise RuntimeError('rollback')
+            with self.assertRaises(sqlite3.ProgrammingError):
+                rolled_back.execute("SELECT 1")
+            with core.database(root) as readback:
+                self.assertEqual([r[0] for r in readback.execute("SELECT value FROM test_items")], ['kept'])
 
 
 if __name__ == "__main__":

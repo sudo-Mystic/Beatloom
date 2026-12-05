@@ -53,7 +53,7 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/next': return self.reply(core.next_comparison(ROOT))
             if path.startswith('/audio/'):
                 cid=path.split('/')[-1]
-                with core.connect(ROOT) as c: row=c.execute('SELECT path FROM candidates WHERE id=?',(cid,)).fetchone()
+                with core.database(ROOT) as c: row=c.execute('SELECT path FROM candidates WHERE id=?',(cid,)).fetchone()
                 if not row: return self.reply({'error':'Unknown clip'},404)
                 f=(ROOT/row['path']).resolve()
                 if not f.is_relative_to((ROOT/'clips').resolve()): return self.reply({'error':'Invalid path'},403)
@@ -82,6 +82,9 @@ class Handler(BaseHTTPRequestHandler):
                 tracks=core.load_tracks(ROOT)
                 splits=core.assign_splits(tracks)
                 return self.reply({'tracks':len(tracks),'artists':len({t['artist'] for t in tracks}),'splits':{k:len(v) for k,v in splits.items()},'beat_annotated':sum(t['bpm'] is not None for t in tracks)})
+            if path=='/api/check-sync':
+                launch('Check beat coverage',lambda log:core.inspect_sync(ROOT,log=log))
+                return self.reply({'started':True})
             if path=='/api/generate':
                 n=int(data['pairs']);
                 if not 3<=n<=1000: raise ValueError('Choose 3–1000 pairs')
